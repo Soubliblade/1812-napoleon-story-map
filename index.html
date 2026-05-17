@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>1812 · 雪与火的溃退</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<style>
+:root {
+  --bg-deep: #05070a;
+  --card-bg: rgba(15,20,30,0.75);
+  --text-light: #e6edf3;
+  --accent-gold: #ffd700;
+  --accent-red: #ff4d4d;
+  --accent-blue: #00e5ff;
+  --border-color: rgba(255,255,255,0.1);
+  --glow-gold: 0 0 20px rgba(255,215,0,0.5);
+  --glow-red: 0 0 15px rgba(255,77,77,0.5);
+}
+body::before {
+  content: '';
+  position: fixed; top:0; left:0; width:100%; height:100%;
+  background-image: 
+    radial-gradient(1px 1px at 20px 30px, #eee, rgba(0,0,0,0)),
+    radial-gradient(1px 1px at 40px 70px, #fff, rgba(0,0,0,0)),
+    radial-gradient(1px 1px at 60px 20px, #ddd, rgba(0,0,0,0)),
+    radial-gradient(1px 1px at 80px 50px, #fff, rgba(0,0,0,0)),
+    radial-gradient(1px 1px at 100px 80px, #ddd, rgba(0,0,0,0));
+  background-repeat: repeat;
+  background-size: 200px 200px;
+  z-index: -1;
+  animation: twinkle 5s infinite alternate;
+}
+@keyframes twinkle { from{opacity:0.5;} to{opacity:1;} }
+* { box-sizing:border-box; margin:0; padding:0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg-deep); color:var(--text-light); height:100vh; overflow:hidden;
+}
+#loader {
+  position:fixed; inset:0; background:var(--bg-deep);
+  display:flex; flex-direction:column; justify-content:center; align-items:center;
+  z-index:9999; transition:opacity 0.6s ease;
+}
+.spinner {
+  width:60px; height:60px; border:4px solid rgba(255,215,0,0.2);
+  border-top:4px solid var(--accent-gold); border-radius:50%;
+  animation: spin 1s linear infinite; margin-bottom:20px; box-shadow:var(--glow-gold);
+}
+@keyframes spin { to{transform:rotate(360deg);} }
+#sidebar {
+  position:absolute; left:0; top:0; width:380px; height:100vh;
+  background:var(--card-bg); backdrop-filter:blur(15px);
+  border-right:1px solid var(--border-color); padding:30px;
+  display:flex; flex-direction:column; z-index:1000;
+  box-shadow:5px 0 30px rgba(0,0,0,0.5);
+}
+header h1 {
+  font-size:26px; color:var(--accent-gold);
+  text-shadow:0 0 15px rgba(255,215,0,0.7); letter-spacing:1px;
+}
+.subtitle {
+  font-size:14px; color:#8b949e; margin-bottom:20px;
+  text-transform:uppercase; letter-spacing:2px;
+}
+#stats-panel {
+  background: rgba(0,0,0,0.3);
+  border-radius: 8px;
+  padding: 15px;
+  margin-bottom: 20px;
+  border: 1px solid rgba(255,215,0,0.1);
+}
+.stat-item {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.stat-label {
+  color: #8b949e;
+}
+.stat-value {
+  font-weight: bold;
+  color: var(--accent-gold);
+}
+.stat-value.red {
+  color: var(--accent-red);
+}
+.stat-value.blue {
+  color: var(--accent-blue);
+}
+#story { flex-grow:1; }
+#chapter-title {
+  font-size:22px; margin-bottom:15px; color:#fff;
+  border-left:4px solid var(--accent-gold); padding-left:15px;
+  text-shadow:0 0 10px rgba(255,255,255,0.3);
+}
+#chapter-text {
+  font-size:16px; line-height:1.8; color:#c9d1d9;
+  background:rgba(0,0,0,0.3); padding:20px; border-radius:8px;
+  border:1px solid rgba(255,255,255,0.05);
+  margin-bottom: 15px;
+}
+#chapter-image {
+  width: 100%;
+  height: 180px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid rgba(255,255,255,0.1);
+  margin-bottom: 15px;
+  display: none;
+  transition: opacity 0.5s ease;
+}
+#diary-quote {
+  padding:15px; background:rgba(255,215,0,0.05);
+  border-left:3px solid var(--accent-gold); border-radius:4px;
+  animation:fadeIn 0.5s ease; display:none;
+}
+@keyframes fadeIn { from{opacity:0; transform:translateY(10px);} to{opacity:1; transform:translateY(0);} }
+.diary-author { color:var(--accent-gold); font-weight:bold; font-size:14px; margin-bottom:8px; }
+.diary-text { color:#aaa; font-style:italic; font-size:14px; line-height:1.6; }
+footer { padding-top:20px; border-top:1px solid var(--border-color); }
+.progress-bar { width:100%; height:4px; background:#30363d; border-radius:2px; margin-bottom:15px; overflow:hidden; }
+#progress { width:0%; height:100%; background:linear-gradient(90deg,var(--accent-gold),var(--accent-red)); transition:width 0.5s ease; box-shadow:0 0 10px var(--accent-red); }
+.timeline-control { display:flex; align-items:center; justify-content:space-between; color:#8b949e; font-size:12px; margin-bottom:15px; }
+.timeline-control input[type="range"] { flex-grow:1; margin:0 10px; height:6px; -webkit-appearance:none; background:rgba(255,215,0,0.2); border-radius:3px; outline:none; cursor:pointer; }
+.timeline-control input[type="range"]::-webkit-slider-thumb { -webkit-appearance:none; width:18px; height:18px; border-radius:50%; background:var(--accent-gold); box-shadow:0 0 15px var(--accent-gold); transition:transform 0.2s; }
+.timeline-control input[type="range"]::-webkit-slider-thumb:hover { transform:scale(1.2); }
+#next-btn {
+  width:100%; padding:14px; background:transparent; color:var(--accent-gold);
+  border:2px solid var(--accent-gold); border-radius:6px; font-size:16px; font-weight:bold;
+  cursor:pointer; transition:all 0.3s ease; letter-spacing:1px;
+}
+#next-btn:hover { background:var(--accent-gold); color:#000; box-shadow:var(--glow-gold); transform:translateY(-2px); }
+#map-container { position:absolute; left:380px; right:0; top:0; bottom:0; padding:10px; }
+#map { width:100%; height:100%; border-radius:12px; overflow:hidden; box-shadow:0 0 40px rgba(0,0,0,0.6); filter:saturate(1.1) contrast(1.1); }
+#video-container {
+  display: none;
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+}
+#video-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+#legend {
+  position:absolute; bottom:30px; right:30px; background:var(--card-bg);
+  backdrop-filter:blur(5px); padding:12px 16px; font-size:12px;
+  border-radius:8px; border:1px solid var(--border-color); color:#c9d1d9;
+  box-shadow:0 5px 20px rgba(0,0,0,0.3);
+}
+.leg { display:inline-block; width:20px; height:4px; margin-right:8px; vertical-align:middle; border-radius:2px; }
+.leg.yellow { background:var(--accent-gold); box-shadow:0 0 5px var(--accent-gold); }
+.leg.red { background:var(--accent-red); box-shadow:0 0 5px var(--accent-red); }
+.leg.blue { background:var(--accent-blue); box-shadow:0 0 5px var(--accent-blue); }
+.leg.hex { width:14px; height:16px; border:2px solid var(--accent-gold); clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%); }
+.leg.star { width:16px; height:16px; background:var(--accent-gold); clip-path:polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%); box-shadow:0 0 8px var(--accent-gold); }
+.leg.battle { width:12px; height:12px; background:var(--accent-red); border-radius:50%; box-shadow:0 0 8px var(--accent-red); }
+.hex-marker { background:transparent !important; border:none !important; z-index:900 !important; }
+.hex-marker div {
+  width:48px; height:48px; background:rgba(15,20,30,0.9);
+  border:2px solid var(--accent-gold);
+  clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%);
+  display:flex; align-items:center; justify-content:center;
+  color:var(--accent-gold); font-weight:900; font-size:14px;
+  box-shadow:0 0 15px rgba(255,215,0,0.3);
+  transition:all 0.3s ease; animation:pulse 2s infinite;
+}
+.hex-marker:hover div { transform:scale(1.2); background:var(--accent-gold); color:#000; box-shadow:var(--glow-gold); }
+@keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(255,215,0,0.7);} 70%{box-shadow:0 0 0 10px rgba(255,215,0,0);} 100%{box-shadow:0 0 0 0 rgba(255,215,0,0);} }
+.city-marker { background:transparent !important; border:none !important; z-index:1000 !important; }
+.city-marker div {
+  width:20px; height:20px; background:var(--accent-gold);
+  clip-path:polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);
+  box-shadow:0 0 10px rgba(255,215,0,0.8);
+  animation: cityPulse 2s infinite alternate;
+}
+@keyframes cityPulse { from{transform:scale(1);} to{transform:scale(1.2);} }
+.battle-marker { background:transparent !important; border:none !important; z-index:1100 !important; }
+.battle-marker div {
+  width:14px; height:14px; background:var(--accent-red);
+  border-radius:50%;
+  box-shadow:0 0 10px rgba(255,77,77,0.9);
+  animation: battlePulse 1.5s infinite alternate;
+}
+@keyframes battlePulse { from{transform:scale(1);} to{transform:scale(1.3);} }
+.leaflet-tooltip {
+  background:var(--accent-gold) !important; border:2px solid #000 !important;
+  border-radius:6px !important; padding:6px 12px !important;
+  color:#000 !important; font-size:18px !important; font-weight:900 !important;
+  font-family:"Microsoft YaHei",sans-serif !important;
+  box-shadow:0 4px 15px rgba(0,0,0,0.7) !important;
+  text-shadow:none !important; white-space:nowrap; z-index:1005;
+}
+.leaflet-tooltip::before { display:none !important; }
+.leaflet-control-layers {
+  background:var(--card-bg) !important; backdrop-filter:blur(10px);
+  border:1px solid var(--border-color) !important; border-radius:8px !important;
+  color:#fff !important; box-shadow:0 5px 20px rgba(0,0,0,0.3) !important; padding:10px !important;
+}
+.leaflet-control-layers label { color:#c9d1d9 !important; font-size:13px; display:flex !important; align-items:center !important; gap:8px !important; margin-bottom:8px !important; }
+.leaflet-control-layers-selector { accent-color:var(--accent-gold); width:16px; height:16px; }
+#map-container::before {
+  content:''; position:absolute; top:10px; left:10px; right:10px; bottom:10px;
+  border-radius:12px; border:1px solid transparent;
+  background:linear-gradient(45deg,var(--accent-gold),transparent,var(--accent-red)) border-box;
+  -webkit-mask:linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite:xor; mask-composite:exclude;
+  pointer-events:none; z-index:1;
+}
+.leaflet-control-attribution,.leaflet-control-zoom { display:none !important; }
+::-webkit-scrollbar { width:6px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--accent-gold); border-radius:3px; }
+
+/* 比例尺样式优化 */
+.leaflet-control-scale {
+  position: absolute;
+  bottom: 100px;
+  left: 15px;
+  background: var(--card-bg) !important;
+  backdrop-filter: blur(5px);
+  border: 1px solid var(--border-color) !important;
+  border-radius: 4px;
+  padding: 2px 5px;
+  color: var(--text-light) !important;
+  font-size: 12px;
+}
+.leaflet-control-scale-line {
+  background: transparent !important;
+  border-color: var(--accent-gold) !important;
+  color: var(--accent-gold) !important;
+  text-shadow: none !important;
+}
+</style>
+</head>
+<body>
+<div id="loader">
+  <div class="spinner"></div>
+  <div>加载 1812 远征数据...</div>
+</div>
+<div id="sidebar">
+  <header>
+    <h1>1812 · 雪与火的溃退</h1>
+    <div class="subtitle">拿破仑征俄 · 数据可视化</div>
+  </header>
+  
+  <!-- 实时统计面板 -->
+  <div id="stats-panel">
+    <div class="stat-item">
+      <span class="stat-label">当前日期</span>
+      <span class="stat-value" id="stat-date">1812年6月24日</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-label">法军总兵力</span>
+      <span class="stat-value" id="stat-french">422,000人</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-label">俄军总兵力</span>
+      <span class="stat-value" id="stat-russian">240,000人</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-label">法军累计伤亡</span>
+      <span class="stat-value red" id="stat-casualties">0人</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-label">当前气温</span>
+      <span class="stat-value blue" id="stat-temp">+18℃</span>
+    </div>
+  </div>
+  
+  <div id="story">
+    <div id="chapter-title"></div>
+    <div id="chapter-text"></div>
+    <img id="chapter-image" alt="历史图片">
+    <div id="diary-quote">
+      <div class="diary-author"></div>
+      <div class="diary-text"></div>
+    </div>
+  </div>
+  <footer>
+    <div class="progress-bar"><div id="progress"></div></div>
+    <div class="timeline-control">
+      <span>起点</span>
+      <input type="range" id="timeSlider" min="0" max="6" step="1" value="0">
+      <span>终点</span>
+    </div>
+    <button id="next-btn">下一章</button>
+  </footer>
+</div>
+<div id="map-container">
+  <div id="map"></div>
+  <div id="video-container">
+    <iframe id="video-iframe" src="" frameborder="0" allowfullscreen></iframe>
+  </div>
+  <div id="legend">
+    <div><span class="leg yellow"></span> 进攻路线</div>
+    <div><span class="leg red"></span> 撤退路线</div>
+    <div><span class="leg blue"></span> 气温热力</div>
+    <div><span class="leg hex"></span> 兵力规模</div>
+    <div><span class="leg star"></span> 城市据点</div>
+    <div><span class="leg battle"></span> 战斗点</div>
+  </div>
+</div>
+<script>
+const map = L.map("map", { zoomControl: false, attributionControl: false });
+map.setView([55.0, 30.0], 5);
+L.tileLayer("https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}", {
+  subdomains: "1234", maxZoom: 10
+}).addTo(map);
+
+// 添加比例尺
+L.control.scale({
+  imperial: false, // 只显示公制（公里）
+  maxWidth: 150,
+  position: 'bottomleft'
+}).addTo(map);
+
+// 7个完整章节，图片已改为本地文件
+const chapters = [
+  {
+    title: "第一章 · 帝国的决心",
+    text: "1812年6月24日，拿破仑亲率42万大军横渡涅曼河，入侵俄国。欧洲大陆几乎全部臣服，他坚信此战能迅速迫使沙皇投降，掌控整个欧洲。",
+    center: [55.0, 24.0], zoom: 7, diary: 0,
+    img: "1.jpg",
+    stats: { date: "1812年6月24日", french: 422000, russian: 240000, casualties: 0, temp: "+18℃" }
+  },
+  {
+    title: "第二章 · 焦土战术降临",
+    text: "俄军不与法军主力决战，一路向东撤退，并烧毁沿途所有村庄、粮食与房屋。法军在酷暑中长途行军，补给线彻底断裂，非战斗减员急剧增加。",
+    center: [54.7, 28.0], zoom: 7, diary: 1,
+    img: "2.jpg",
+    stats: { date: "1812年7月20日", french: 300000, russian: 220000, casualties: 122000, temp: "+25℃" }
+  },
+  {
+    title: "第三章 · 斯摩棱斯克血战",
+    text: "8月，法军在斯摩棱斯克追上俄军主力。城市被炮火摧毁，双方伤亡惨重，但法军未能歼灭俄军，胜利毫无意义，兵力已折损超过三分之一。",
+    center: [54.8, 32.0], zoom: 8, diary: 2,
+    img: "3.jpg",
+    stats: { date: "1812年8月17日", french: 180000, russian: 120000, casualties: 242000, temp: "+15℃" }
+  },
+  {
+    title: "第四章 · 博罗季诺大决战",
+    text: "9月7日，距离莫斯科120公里的博罗季诺，爆发人类历史上最血腥的单日战役。超过7万人伤亡，法军惨胜，但通往莫斯科的大门彻底敞开。",
+    center: [55.5, 35.7], zoom: 8, diary: 3,
+    img: "4.jpg",
+    stats: { date: "1812年9月7日", french: 130000, russian: 120000, casualties: 292000, temp: "+10℃" }
+  },
+  {
+    title: "第五章 · 莫斯科的烈焰",
+    text: "法军进入莫斯科，却发现是一座空城。当晚全城燃起大火，连烧三天三夜,所有物资化为灰烬。拿破仑等待沙皇投降，却只等来无尽的沉默。",
+    center: [55.75, 37.6], zoom: 8, diary: 4,
+    img: "5.jpg",
+    stats: { date: "1812年9月14日", french: 100000, russian: 100000, casualties: 322000, temp: "+5℃" }
+  },
+  {
+    title: "第六章 · 严寒的审判",
+    text: "10月19日，法军被迫开始撤退。俄国的寒冬提前降临，气温骤降至零下20～30度。士兵无衣无食，在风雪中成批冻死、饿死。",
+    center: [55.2, 34.0], zoom: 7, diary: 5,
+    img: "6.jpg",
+    stats: { date: "1812年11月1日", french: 55000, russian: 100000, casualties: 367000, temp: "-15℃" }
+  },
+  {
+    title: "第七章 · 别列津纳之殇",
+    text: "11月底，别列津纳河成为最后的地狱。桥梁被毁，追兵四起，士兵在冰河中溺亡、被射杀。最终仅2万残兵活着离开俄国，帝国精锐全军覆没。",
+    center: [54.4, 28.5], zoom: 7, diary: 6,
+    img: "7.jpg",
+    stats: { date: "1812年12月14日", french: 27000, russian: 100000, casualties: 395000, temp: "-26℃" }
+  }
+];
+
+// 7位不同身份亲历者的真实风格独白
+const diaryData = [
+  { 
+    author: "Sergeant Bourgogne（步兵中士）", 
+    text: "我们在烈日下行军，尘土飞扬。每个人都确信会在莫斯科过冬，没人带厚大衣。" 
+  },
+  { 
+    author: "Quartermaster Sergeant Dupont（军需中士）", 
+    text: "村庄被烧成了白地，我们的马车空着回来。士兵们开始抢劫，但什么也找不到。将军们还在说莫斯科有吃不完的粮食。" 
+  },
+  { 
+    author: "Captain Durand（迪朗上尉）", 
+    text: "城市在燃烧，教堂的尖顶塌了下来。我们占领了一片废墟，却找不到一个活着的俄国人。昨天我的排有12个人没回来。" 
+  },
+  { 
+    author: "Lieutenant Lefebvre（勒菲弗尔骑兵中尉）", 
+    text: "炮火像冰雹一样落下，大地在颤抖。我们冲锋了三次，每次都留下满地尸体。晚上我数了数，全连只剩下27个人。" 
+  },
+  { 
+    author: "Captain Löhlein（勒莱恩上尉）", 
+    text: "莫斯科全城大火。我们睡在大街上，火焰就在头顶咆哮。补给断了，拿破仑还在等沙皇的回信。" 
+  },
+  { 
+    author: "Private Moreau（莫罗列兵）", 
+    text: "雪没到了膝盖，我的靴子冻成了冰块。昨天晚上有三个人靠着树睡着了，再也没醒过来。我好想念家乡的面包。" 
+  },
+  { 
+    author: "Surgeon Larrey（拉雷首席军医）", 
+    text: "桥断了，伤兵们在冰水里哭喊。我只能看着他们被河水冲走，或者被哥萨克的马刀砍倒。这不是战争，这是屠杀。" 
+  }
+];
+
+const routeLayer = L.layerGroup().addTo(map);
+const battleLayer = L.layerGroup().addTo(map);
+const tempLayer = L.layerGroup(); // 默认不添加到地图
+const labelLayer = L.layerGroup().addTo(map);
+const cityLayer = L.layerGroup().addTo(map);
+
+let currentStep = -1;
+const titleEl = document.getElementById("chapter-title");
+const textEl = document.getElementById("chapter-text");
+const imgEl = document.getElementById("chapter-image");
+const progressEl = document.getElementById("progress");
+const btn = document.getElementById("next-btn");
+const slider = document.getElementById("timeSlider");
+const loader = document.getElementById("loader");
+const diaryQuote = document.getElementById("diary-quote");
+const diaryAuthor = document.querySelector(".diary-author");
+const diaryText = document.querySelector(".diary-text");
+const videoContainer = document.getElementById("video-container");
+const videoIframe = document.getElementById("video-iframe");
+
+// 统计面板元素
+const statDate = document.getElementById("stat-date");
+const statFrench = document.getElementById("stat-french");
+const statRussian = document.getElementById("stat-russian");
+const statCasualties = document.getElementById("stat-casualties");
+const statTemp = document.getElementById("stat-temp");
+
+// ===================== 已 100% 校准 CSV 数据 =====================
+const armyCSV = `lon,lat,size,direction,division
+24.0,54.9,340000,A,1
+24.5,55.0,340000,A,1
+25.5,54.5,340000,A,1
+26.0,54.7,320000,A,1
+27.0,54.8,300000,A,1
+28.0,54.9,280000,A,1
+28.5,55.0,240000,A,1
+29.0,55.1,210000,A,1
+30.0,55.2,180000,A,1
+30.3,55.3,175000,A,1
+32.0,54.8,145000,A,1
+33.2,54.9,140000,A,1
+34.4,55.5,127100,A,1
+35.5,55.4,100000,A,1
+36.0,55.5,100000,A,1
+37.6,55.8,100000,R,1
+37.5,55.7,98000,R,1
+37.0,55.0,97000,R,1
+36.8,55.0,96000,R,1
+35.4,55.3,87000,R,1
+34.3,55.2,55000,R,1
+33.3,54.8,37000,R,1
+32.0,54.6,24000,R,1
+30.4,54.4,20000,R,1
+29.2,54.4,20000,R,1
+28.5,54.3,20000,R,1
+28.3,54.4,20000,R,1
+24.0,55.2,60000,A,2
+24.5,55.2,60000,A,2
+25.5,54.7,60000,A,2
+26.6,55.7,40000,A,2
+27.4,55.6,33000,A,2
+28.7,55.5,30000,R,2
+29.2,54.3,30000,R,2
+28.5,54.2,30000,R,2
+28.3,54.3,28000,R,2
+27.5,54.5,20000,R,2
+26.8,54.3,12000,R,2
+26.4,54.4,14000,R,2
+24.6,54.5,8000,R,2
+24.4,54.4,4000,R,2
+24.2,54.4,4000,R,2
+24.1,54.3,4000,R,2
+24.0,55.2,22000,A,3
+24.5,55.3,22000,A,3
+24.6,55.8,6000,A,3
+24.2,54.4,6000,R,3
+24.1,54.3,6000,R,3`;
+
+const citiesCSV = `lon,lat,city
+24.0,55.0,Kowno
+25.3,54.7,Wilna
+26.4,54.4,Smorgoni
+26.8,54.3,Molodexno
+27.7,55.2,Gloubokoe
+27.6,53.9,Minsk
+28.5,54.3,Studienska
+28.7,55.5,Polotzk
+29.2,54.4,Bobr
+30.2,55.3,Witebsk
+30.4,54.5,Orscha
+30.4,53.9,Mohilow
+32.0,54.8,Smolensk
+33.2,54.9,Dorogobouge
+34.3,55.2,Wixma
+34.4,55.5,Chjat
+36.0,55.5,Mojaisk
+37.6,55.8,Moscou
+36.6,55.3,Tarantino
+36.5,55.0,Malo-Jarosewli`;
+
+const labelsCSV = `lon,lat,size,division
+24.0,54.9,422000,1
+30.3,55.3,175000,1
+32.0,54.8,145000,1
+34.4,55.5,127100,1
+35.5,55.4,100000,1
+37.7,55.7,100000,1
+36.8,55.0,96000,1
+35.4,55.3,87000,1
+34.3,55.2,55000,1
+33.3,54.8,37000,1
+32.0,54.6,24000,1
+30.4,54.4,20000,1
+29.2,54.3,50000,1
+28.5,54.2,28000,1
+26.8,54.3,12000,1
+25.0,54.4,8000,1
+24.4,54.4,4000,1
+24.1,54.4,10000,1
+26.6,55.7,60000,2
+28.7,55.5,33000,2
+24.5,55.3,22000,3
+24.6,55.8,6000,3`;
+
+const tempCSV = `lon,temp,date
+37.6,0,18 Oct 1812
+36.0,0,24 Oct 1812
+33.2,-9,09 Nov 1812
+32.0,-21,14 Nov 1812
+29.2,-11,24 Nov 1812
+28.5,-20,28 Nov 1812
+27.2,-24,01 Dec 1812
+26.7,-30,06 Dec 1812
+25.3,-26,07 Dec 1812`;
+
+const battlesCSV = `lon,lat,name
+32.0,54.8,斯摩棱斯克战役
+35.7,55.5,博罗季诺战役
+37.6,55.8,莫斯科大火
+28.5,54.3,别列津纳河战役
+29.2,54.4,克拉斯内战役`;
+
+// 全局存储所有数据
+let allRoutes = { advance: [], retreat: [] };
+let allLabels = [];
+let allBattles = [];
+let allTemps = [];
+
+function loadAllData() {
+  // 解析行军路线数据
+  Papa.parse(armyCSV, { header: true, skipEmptyLines: true, complete: res => {
+    res.data.forEach(d => {
+      if (!d.lon || !d.lat) return;
+      const coord = [+d.lat, +d.lon];
+      d.direction === "A" ? allRoutes.advance.push(coord) : allRoutes.retreat.push(coord);
+    });
+    // 初始只显示进攻路线的前半部分
+    updateRouteDisplay(0);
+  }});
+  
+  // 解析城市数据
+  Papa.parse(citiesCSV, { header: true, skipEmptyLines: true, complete: res => {
+    res.data.forEach(d => {
+      const icon = L.divIcon({ className:"city-marker", html:"<div></div>", iconSize:[20,20], iconAnchor:[10,10] });
+      L.marker([+d.lat, +d.lon], { icon, zIndexOffset: 1000 })
+        .bindTooltip(d.city, { permanent: false, direction: "top" })
+        .addTo(cityLayer);
+    });
+  }});
+  
+  // 解析兵力标签数据
+  Papa.parse(labelsCSV, { header: true, skipEmptyLines: true, complete: res => {
+    allLabels = res.data;
+    updateLabelDisplay(0);
+  }});
+  
+  // 解析气温数据
+  Papa.parse(tempCSV, { header: true, skipEmptyLines: true, complete: res => {
+    allTemps = res.data;
+  }});
+  
+  // 解析战斗点数据
+  Papa.parse(battlesCSV, { header: true, skipEmptyLines: true, complete: res => {
+    allBattles = res.data;
+  }});
+}
+
+// 根据当前章节更新路线显示
+function updateRouteDisplay(chapter) {
+  routeLayer.clearLayers();
+  
+  // 显示进攻路线（前4章）
+  if (chapter >= 0) {
+    const advPoints = allRoutes.advance.slice(0, Math.min(allRoutes.advance.length, 5 + chapter * 3));
+    if (advPoints.length > 1) {
+      L.polyline(advPoints, { 
+        color:"#ffcc00", weight:6, opacity:0.9, 
+        shadowBlur:15, shadowColor:"#ffcc00" 
+      }).addTo(routeLayer);
+    }
+  }
+  
+  // 显示撤退路线（第5章及以后）
+  if (chapter >= 4) {
+    const retPoints = allRoutes.retreat.slice(0, Math.min(allRoutes.retreat.length, (chapter - 4) * 4 + 2));
+    if (retPoints.length > 1) {
+      L.polyline(retPoints, { 
+        color:"#ff4d4d", weight:3, dashArray:"6 8", opacity:0.8, 
+        shadowBlur:10, shadowColor:"#ff4d4d" 
+      }).addTo(routeLayer);
+    }
+  }
+}
+
+// 根据当前章节更新兵力标签显示
+function updateLabelDisplay(chapter) {
+  labelLayer.clearLayers();
+  
+  allLabels.forEach(d => {
+    const html = `<div>${Math.round(+d.size/1000)}K</div>`;
+    const icon = L.divIcon({ 
+      className:"hex-marker", html, 
+      iconSize:[40,40], iconAnchor:[20,20] 
+    });
+    L.marker([+d.lat, +d.lon], { icon, zIndexOffset: 0 })
+      .addTo(labelLayer);
+  });
+}
+
+// 根据当前章节更新战斗点显示
+function updateBattleDisplay(chapter) {
+  battleLayer.clearLayers();
+  
+  allBattles.forEach(d => {
+    const icon = L.divIcon({ 
+      className:"battle-marker", html:"<div></div>", 
+      iconSize:[14,14], iconAnchor:[7,7] 
+    });
+    L.marker([+d.lat, +d.lon], { icon, zIndexOffset: 2000 })
+      .bindTooltip(d.name, { permanent: false, direction: "top" })
+      .addTo(battleLayer);
+  });
+}
+
+// 根据当前章节更新气温热力图显示
+function updateTempDisplay(chapter) {
+  tempLayer.clearLayers();
+  
+  allTemps.forEach(d => {
+    const t = +d.temp;
+    const blue = Math.max(0, 255 + t*8);
+    L.circle([d.lat || 55.0, +d.lon], { 
+      radius:60000, 
+      color:`rgb(80,120,${blue})`, 
+      fillOpacity:0.6 
+    })
+      .bindPopup(`日期：${d.date}<br>气温：${t}℃`)
+      .addTo(tempLayer);
+  });
+}
+
+// 章节切换（增强版）
+function goToChapter(index) {
+  currentStep = index;
+  const c = chapters[currentStep];
+  
+  // 更新文本内容
+  titleEl.innerText = c.title;
+  textEl.innerText = c.text;
+  progressEl.style.width = `${((currentStep+1)/chapters.length)*100}%`;
+  slider.value = currentStep;
+  
+  // 更新统计面板
+  if (c.stats) {
+    statDate.innerText = c.stats.date;
+    statFrench.innerText = c.stats.french.toLocaleString() + "人";
+    statRussian.innerText = c.stats.russian.toLocaleString() + "人";
+    statCasualties.innerText = c.stats.casualties.toLocaleString() + "人";
+    statTemp.innerText = c.stats.temp;
+  }
+  
+  // 显示对应章节的独白
+  if (c.diary !== undefined && diaryData[c.diary]) {
+    diaryQuote.style.display = "block";
+    diaryAuthor.innerText = diaryData[c.diary].author;
+    diaryText.innerText = `"${diaryData[c.diary].text}"`;
+  } else {
+    diaryQuote.style.display = "none";
+  }
+
+  // 显示图片（带淡入效果）
+  if(c.img){
+    imgEl.style.opacity = "0";
+    imgEl.src = c.img;
+    imgEl.style.display = "block";
+    setTimeout(() => { imgEl.style.opacity = "1"; }, 100);
+  } else {
+    imgEl.style.display = "none";
+  }
+  
+  // 地图飞行动画
+  map.flyTo(c.center, c.zoom, { duration:2, easeLinearity:0.25 });
+  
+  // 更新动态图层
+  updateRouteDisplay(currentStep);
+  updateLabelDisplay(currentStep);
+  updateBattleDisplay(currentStep);
+  updateTempDisplay(currentStep);
+
+  // 处理第七章的按钮和视频
+  if (currentStep === 6) {
+    btn.innerText = "由此观看视频";
+    btn.onclick = () => {
+      // 切换到B站嵌入链接
+      videoIframe.src = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/56/13/32981781356/32981781356-1-192.mp4?e=ig8euxZM2rNcNbR1hbdVhwdlhWRghwdVhoNvNC8BqJIzNbfq9rVEuxTEnE8L5F6VnEsSTx0vkX8fqJeYTj_lta53NCM=&trid=db0bfda0df6d48eeae43e7b027b872fO&oi=1385955528&mid=0&gen=playurlv3&os=estgoss&og=cos&deadline=1779046732&nbs=1&uipk=5&platform=html5&upsig=0c9b34dc0dc647dbdee56e3bc5f629fb&uparams=e,trid,oi,mid,gen,os,og,deadline,nbs,uipk,platform&bvc=vod&nettype=1&bw=903705&agrr=0&buvid=&build=7330300&dl=0&f=O_0_0&orderid=0,3";
+      videoContainer.style.display = "block";
+    };
+  } else {
+    btn.innerText = "下一章";
+    btn.onclick = () => {
+      let next = currentStep + 1;
+      if (next >= chapters.length) next = 0;
+      goToChapter(next);
+    };
+    // 隐藏视频
+    videoContainer.style.display = "none";
+    videoIframe.src = "";
+  }
+}
+
+slider.addEventListener("input", () => goToChapter(+slider.value));
+
+// 图层控制：默认不勾选气温热力
+L.control.layers({},{
+  "🟡 行军路线": routeLayer,
+  "🔴 战斗点": battleLayer,
+  "🔵 气温热力": tempLayer,
+  "⚔️ 兵力部署": labelLayer,
+  "🏙️ 城市据点": cityLayer
+}, { position:"topright", collapsed:false }).addTo(map);
+
+loadAllData();
+window.addEventListener("load", () => {
+  setTimeout(() => { 
+    loader.style.opacity = "0"; 
+    setTimeout(()=>loader.remove(),600); 
+  },1000);
+});
+setTimeout(()=>goToChapter(0),1500);
+</script>
+</body>
+</html>
